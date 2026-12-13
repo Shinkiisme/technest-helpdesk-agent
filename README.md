@@ -93,3 +93,12 @@ python -m helpdesk.agent "Đơn TN1024 của mình giao tới đâu rồi? SĐT 
 python -m helpdesk.agent "Kiểm tra giúp mình đơn TN9999" --max-repeats 0   # tắt bộ phát hiện lặp
 python -m helpdesk.agent "Shop còn tai nghe AirBuds Pro không?" --real      # model thật
 ```
+
+## Test
+
+```bash
+python -m unittest discover -s tests -t . -v
+```
+
+21 test cho schema, bộ phân loại, hai tool, các lớp bảo vệ và cả 4 điều kiện dừng. Chạy
+offline, không cần API key.
