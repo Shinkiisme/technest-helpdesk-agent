@@ -12,8 +12,8 @@ của khoa (API tương thích OpenAI). Cấu hình đọc từ biến môi trư
   FITAI_BASE_URL=https://api-fit.hcmus.edu.vn/v1      (tuỳ chọn, đây là mặc định)
   MODEL=Qwen-27B                                      (tuỳ chọn, đây là mặc định)
 
-File này viết lại theo giao diện mà s1_03/s1_04 dùng (file gốc của khoá không có trong repo),
-chỉ dùng thư viện chuẩn của Python.
+File này viết lại theo giao diện mà s1_03/s1_04 dùng, thay cho bản của khoá (bản đó gọi
+OpenRouter/OpenAI) để chạy với FIT-AI; chỉ dùng thư viện chuẩn của Python.
 """
 import http.client
 import json

@@ -83,9 +83,10 @@ context cho model.
 
 ### `common/llm.py`
 
-s1_03 và s1_04 import `common.llm` của khoá, file này không được phát kèm. Repo có một bản
-`common/llm.py` viết lại theo **đúng giao diện** mà hai demo dùng (`chat`, `assistant_msg`,
-`tool_msg`, `tool_results`, `tool_schema`, `mode`, `MODEL`, `REAL`):
+s1_03 và s1_04 import `common.llm` của khoá. File gốc gọi OpenRouter/OpenAI qua thư viện `openai`, còn
+bài này dùng FIT-AI, nên repo có bản `common/llm.py` viết lại, chỉ dùng thư viện chuẩn, **cùng giao diện**
+phần hai demo cần (`chat`, `assistant_msg`, `tool_msg`, `tool_results`, `tool_schema`, `mode`, `MODEL`,
+`REAL`). s1_03 và s1_04 chạy offline trên bản này cho kết quả như trên bản gốc (chỉ khác dòng in chế độ):
 
 - Mặc định chạy offline: `chat(..., fake=fake_model)` gọi model giả, kết quả cố định, không
   cần API key. Giống s1_04, model giả "không bỏ cuộc": tool báo lỗi thì nó gọi lại y hệt,
