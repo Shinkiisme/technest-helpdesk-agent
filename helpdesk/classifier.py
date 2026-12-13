@@ -1,0 +1,59 @@
+"""Tính năng 1 - Bộ phân loại ý định trả về IntentClassification.
+
+`classify_rules` là bộ phân loại bằng luật (từ khoá + regex), chạy offline và có kết quả
+cố định. `classify` nhận thêm một hàm LLM tuỳ chọn: nếu có, nó hỏi model trả JSON rồi
+kiểm tra bằng Pydantic; JSON sai schema thì quay về bộ luật.
+"""
+import json
+import re
+from typing import Callable, Optional
+
+from pydantic import ValidationError
+
+from .schemas import Intent, IntentClassification
+
+# Thứ tự quan trọng: ý định cụ thể hơn được xét trước.
+KEYWORDS = [
+    (Intent.WARRANTY, ["bảo hành", "khiếu nại", "liệt phím", "bị hư", "hỏng", "kém chất lượng"]),
+    (Intent.RETURN_REFUND, ["đổi trả", "trả hàng", "hoàn tiền", "đổi cái khác", "bị lỗi", "refund"]),
+    (Intent.CHANGE_DELIVERY, ["đổi địa chỉ", "đổi sđt", "đổi số", "giao lúc", "đổi giờ giao", "dời ngày giao"]),
+    (Intent.STOCK_CHECK, ["còn hàng", "còn không", "tồn kho", "hết hàng", "còn bán", "shop còn", "có sẵn"]),
+    (Intent.ORDER_STATUS, ["đơn", "giao tới đâu", "khi nào giao", "kiểm tra đơn", "tra đơn", "vận chuyển"]),
+]
+
+ORDER_ID_FIND = re.compile(r"\bTN\s?\d{4}\b", re.IGNORECASE)
+PHONE_FIND = re.compile(r"(?:\+84|84|0)[\s.\-]?[35789](?:[\s.\-]?\d){8}")
+
+
+def classify_rules(text: str) -> IntentClassification:
+    lower = text.lower()
+    intent = Intent.OTHER
+    for candidate, words in KEYWORDS:
+        if any(w in lower for w in words):
+            intent = candidate
+            break
+    order = ORDER_ID_FIND.search(text)
+    phone = PHONE_FIND.search(text)
+    return IntentClassification(
+        intent=intent,
+        order_id=order.group(0) if order else None,
+        phone=phone.group(0) if phone else None,
+    )
+
+
+PROMPT = (
+    "Phân loại tin nhắn khách hàng của cửa hàng TechNest. Trả về DUY NHẤT một object JSON "
+    'có khoá "intent" (một trong: ' + ", ".join(i.value for i in Intent) + '), '
+    '"order_id" (dạng TN1234 hoặc null), "phone" (SĐT Việt Nam hoặc null).'
+)
+
+
+def classify(text: str, llm: Optional[Callable[[str, str], str]] = None) -> IntentClassification:
+    """llm(system_prompt, user_text) -> chuỗi JSON. Không có llm thì dùng bộ luật."""
+    if llm is None:
+        return classify_rules(text)
+    raw = llm(PROMPT, text)
+    try:
+        return IntentClassification.model_validate(json.loads(raw))
+    except (json.JSONDecodeError, ValidationError):
+        return classify_rules(text)

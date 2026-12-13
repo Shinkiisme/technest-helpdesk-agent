@@ -21,3 +21,12 @@ Quận 1 và Thủ Đức. Mã đơn hàng có dạng `TN` + 4 chữ số, ví d
 | 5 | Bảo hành, khiếu nại chất lượng | `warranty` | "Bàn phím mua tháng trước bị liệt phím, bảo hành sao?" |
 
 Tin nhắn không thuộc 5 loại trên được gán `other` và chuyển cho nhân viên.
+
+## Tính năng 1: phân loại ý định
+
+- `helpdesk/schemas.py`: schema Pydantic `IntentClassification` với 3 trường `intent`,
+  `order_id`, `phone`. `order_id` phải đúng dạng `TN` + 4 chữ số, `phone` được chuẩn hoá
+  về dạng `0xxxxxxxxx` (nhận cả `+84...`, có dấu cách hoặc dấu chấm).
+- `helpdesk/classifier.py`: `classify(text, llm=None)`. Mặc định dùng bộ luật (từ khoá +
+  regex) chạy offline. Khi truyền vào một hàm LLM, model được yêu cầu trả JSON rồi Pydantic
+  kiểm tra; JSON sai schema thì quay về bộ luật.
