@@ -44,3 +44,52 @@ Tin nhắn không thuộc 5 loại trên được gán `other` và chuyển cho 
   JSON schema gửi cho model được sinh từ chính các model này, nên schema và phần kiểm tra
   không bao giờ lệch nhau. Tool không raise lỗi mà trả `{"error": ...}` để vòng lặp đưa lỗi
   lại cho model như một observation.
+
+## Vòng lặp agent: ngân sách bước + bộ phát hiện lặp
+
+`helpdesk/agent.py` dựng theo hai demo của khoá:
+
+- **s1_03** (vòng lặp tự viết): mỗi bước dựng context, model chọn hành động, harness chạy
+  tool, thêm observation vào `messages`, rồi kiểm tra điều kiện dừng.
+- **s1_04** (điều kiện dừng do harness kiểm tra): bộ phát hiện lặp đếm khoá
+  `tên tool + JSON tham số đã sort key`; vượt `max_repeats` thì dừng và chuyển nhân viên.
+
+Harness kiểm tra 4 điều kiện dừng, model không tự quyết được:
+
+| Điều kiện | Khi nào | Kết quả |
+|-----------|---------|---------|
+| `final_answer` | model trả lời, không gọi tool | trả câu trả lời |
+| `budget_exhausted` | dùng hết `max_steps` lần gọi model (mặc định 6) | chuyển nhân viên, không bịa câu trả lời |
+| `loop_detected` | cùng tool + cùng tham số bị gọi quá `max_repeats` lần (mặc định 2) | chuyển nhân viên |
+| `too_many_errors` | `max_tool_errors` observation lỗi liên tiếp (mặc định 3) | chuyển nhân viên |
+
+Lớp bảo vệ trước khi chạy tool (đều trả về observation có cấu trúc, agent không bị sập):
+
+- Tên tool lạ: `{"error": "unknown tool ..."}` kèm danh sách tool hợp lệ.
+- Tham số sai schema Pydantic: `{"error": "invalid arguments", "details": [...]}`.
+- Tool ném exception: `{"error": "tool crashed: ..."}`.
+- Bộ phát hiện lặp đếm trên tham số **đã chuẩn hoá**, nên `tn1024` và `TN1024` là cùng một lời gọi.
+
+Phân loại ý định (tính năng 1) chạy trước vòng lặp, kết quả đã qua Pydantic được đưa vào
+context cho model.
+
+### `common/llm.py`
+
+s1_03 và s1_04 import `common.llm` của khoá, file này không được phát kèm. Repo có một bản
+`common/llm.py` viết lại theo **đúng giao diện** mà hai demo dùng (`chat`, `assistant_msg`,
+`tool_msg`, `tool_results`, `tool_schema`, `mode`, `MODEL`, `REAL`):
+
+- Mặc định chạy offline: `chat(..., fake=fake_model)` gọi model giả, kết quả cố định, không
+  cần API key. Giống s1_04, model giả "không bỏ cuộc": tool báo lỗi thì nó gọi lại y hệt,
+  để thấy harness phải tự dừng nó.
+- Thêm `--real` để gọi model thật qua API kiểu OpenAI (OpenRouter hoặc OpenAI), key đọc từ
+  `.env` (xem `.env.example`). Chế độ này chưa được chạy thử với key thật.
+
+### Chạy thử
+
+```bash
+pip install -r requirements.txt
+python -m helpdesk.agent "Đơn TN1024 của mình giao tới đâu rồi? SĐT 0901234567"
+python -m helpdesk.agent "Kiểm tra giúp mình đơn TN9999" --max-repeats 0   # tắt bộ phát hiện lặp
+python -m helpdesk.agent "Shop còn tai nghe AirBuds Pro không?" --real      # model thật
+```
