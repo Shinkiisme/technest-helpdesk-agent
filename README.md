@@ -28,7 +28,7 @@ Tin nhắn không thuộc 5 loại trên được gán `other` và chuyển cho 
   `order_id`, `phone`. `order_id` phải đúng dạng `TN` + 4 chữ số, `phone` được chuẩn hoá
   về dạng `0xxxxxxxxx` (nhận cả `+84...`, có dấu cách hoặc dấu chấm).
 - `helpdesk/classifier.py`: `classify(text, llm=None)`. Mặc định dùng bộ luật (từ khoá +
-  regex) chạy offline. Khi truyền vào một hàm LLM, model được yêu cầu trả JSON rồi Pydantic
+  regex) chạy offline; tin nhắn có mã đơn mà không rõ ý định khác được coi là `order_status`. Khi truyền vào một hàm LLM, model được yêu cầu trả JSON rồi Pydantic
   kiểm tra; JSON sai schema thì quay về bộ luật.
 
 ## Tính năng 2: hai tool chỉ đọc trên dữ liệu giả JSON
@@ -39,7 +39,7 @@ Tin nhắn không thuộc 5 loại trên được gán `other` và chuyển cho 
   - `lookup_order(order_id, phone=None)`: tra trạng thái đơn. Nếu khách đưa SĐT mà không
     khớp với đơn thì trả lỗi, không lộ thông tin đơn.
   - `check_inventory(product)`: tra tồn kho theo tên (không phân biệt dấu, hoa thường)
-    hoặc SKU.
+    hoặc SKU, so theo từ nguyên vẹn.
 - Mỗi tool có một model Pydantic cho tham số (`LookupOrderArgs`, `CheckInventoryArgs`).
   JSON schema gửi cho model được sinh từ chính các model này, nên schema và phần kiểm tra
   không bao giờ lệch nhau. Tool không raise lỗi mà trả `{"error": ...}` để vòng lặp đưa lỗi
@@ -62,14 +62,22 @@ Harness kiểm tra 5 điều kiện dừng, model không tự quyết được:
 | `budget_exhausted` | dùng hết `max_steps` lần gọi model (mặc định 6) | chuyển nhân viên, không bịa câu trả lời |
 | `loop_detected` | cùng tool + cùng tham số bị gọi quá `max_repeats` lần (mặc định 2) | chuyển nhân viên |
 | `too_many_errors` | `max_tool_errors` observation lỗi liên tiếp (mặc định 3) | chuyển nhân viên |
-| `llm_error` | gọi model thật bị lỗi (401, 429, mất mạng...) | chuyển nhân viên, in rõ lý do |
+| `llm_error` | gọi model bị lỗi (401, 429, mất mạng...) hoặc model trả câu trả lời rỗng | chuyển nhân viên, in rõ lý do |
+
+Ba giới hạn `max_steps`, `max_repeats`, `max_tool_errors` phải từ 1 trở lên (`max_repeats=None`, hoặc
+`--max-repeats 0`, là tắt bộ phát hiện lặp). Câu trả lời cho đổi trả, đổi giao hàng, bảo hành và
+`other` có `handed_off=True` vì việc xử lý thật là của nhân viên.
+
+**Xác minh SĐT:** nếu tin nhắn của khách có SĐT, harness luôn gắn số đó vào `lookup_order`, model
+không bỏ hay đổi được. Giới hạn đã biết: SĐT là tuỳ chọn, nên khách chỉ đưa mã đơn vẫn xem được
+trạng thái đơn (không có tên, SĐT hay địa chỉ).
 
 Lớp bảo vệ trước khi chạy tool (đều trả về observation có cấu trúc, agent không bị sập):
 
 - Tên tool lạ: `{"error": "unknown tool ..."}` kèm danh sách tool hợp lệ.
 - Tham số sai schema Pydantic: `{"error": "invalid arguments", "details": [...]}`.
 - Tool ném exception: `{"error": "tool crashed: ..."}`.
-- Bộ phát hiện lặp đếm trên tham số **đã chuẩn hoá**, nên `tn1024` và `TN1024` là cùng một lời gọi.
+- Bộ phát hiện lặp đếm trên tham số **đã chuẩn hoá**, nên `tn1024` và `TN1024` là cùng một lời gọi (không phân biệt hoa thường).
 
 Phân loại ý định (tính năng 1) chạy trước vòng lặp, kết quả đã qua Pydantic được đưa vào
 context cho model.
@@ -88,6 +96,7 @@ s1_03 và s1_04 import `common.llm` của khoá, file này không được phát
 ### Chạy thử
 
 ```bash
+python -m venv .venv && source .venv/bin/activate   # cần Python 3.9+; Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python -m helpdesk.agent "Đơn TN1024 của mình giao tới đâu rồi? SĐT 0901234567"
 python -m helpdesk.agent "Kiểm tra giúp mình đơn TN9999" --max-repeats 0   # tắt bộ phát hiện lặp
@@ -111,7 +120,7 @@ Cài đặt:
 cp .env.example .env        # rồi điền FITAI_API_KEY vào .env (.env đã nằm trong .gitignore)
 # hoặc: export FITAI_API_KEY=...        (PowerShell: $env:FITAI_API_KEY="...")
 python -m helpdesk.agent "Đơn TN1024 giao tới đâu rồi? SĐT 0901234567" --real
-python run_samples.py --real            # ghi đè runs/buoi1.txt bằng output của model thật
+python run_samples.py --real            # ghi đè runs/buoi1.txt; nếu model lỗi thì giữ file cũ
 ```
 
 Ở chế độ `--real`, bộ phân loại ý định cũng hỏi model (trả JSON, Pydantic kiểm tra) và quay về
@@ -131,7 +140,7 @@ Lỗi thường gặp (harness dừng với `llm_error` và in lời giải thí
 python -m unittest discover -s tests -t . -v
 ```
 
-31 test cho schema, bộ phân loại, hai tool, các lớp bảo vệ, cả 5 điều kiện dừng và phần gọi
+44 test cho schema, bộ phân loại, hai tool, các lớp bảo vệ, cả 5 điều kiện dừng và phần gọi
 FIT-AI (server được giả lập, nên không gọi mạng và không cần API key).
 
 ## 3 câu hỏi mẫu: `runs/buoi1.txt`
