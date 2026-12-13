@@ -54,7 +54,7 @@ Tin nhắn không thuộc 5 loại trên được gán `other` và chuyển cho 
 - **s1_04** (điều kiện dừng do harness kiểm tra): bộ phát hiện lặp đếm khoá
   `tên tool + JSON tham số đã sort key`; vượt `max_repeats` thì dừng và chuyển nhân viên.
 
-Harness kiểm tra 4 điều kiện dừng, model không tự quyết được:
+Harness kiểm tra 5 điều kiện dừng, model không tự quyết được:
 
 | Điều kiện | Khi nào | Kết quả |
 |-----------|---------|---------|
@@ -62,6 +62,7 @@ Harness kiểm tra 4 điều kiện dừng, model không tự quyết được:
 | `budget_exhausted` | dùng hết `max_steps` lần gọi model (mặc định 6) | chuyển nhân viên, không bịa câu trả lời |
 | `loop_detected` | cùng tool + cùng tham số bị gọi quá `max_repeats` lần (mặc định 2) | chuyển nhân viên |
 | `too_many_errors` | `max_tool_errors` observation lỗi liên tiếp (mặc định 3) | chuyển nhân viên |
+| `llm_error` | gọi model thật bị lỗi (401, 429, mất mạng...) | chuyển nhân viên, in rõ lý do |
 
 Lớp bảo vệ trước khi chạy tool (đều trả về observation có cấu trúc, agent không bị sập):
 
@@ -82,8 +83,7 @@ s1_03 và s1_04 import `common.llm` của khoá, file này không được phát
 - Mặc định chạy offline: `chat(..., fake=fake_model)` gọi model giả, kết quả cố định, không
   cần API key. Giống s1_04, model giả "không bỏ cuộc": tool báo lỗi thì nó gọi lại y hệt,
   để thấy harness phải tự dừng nó.
-- Thêm `--real` để gọi model thật qua API kiểu OpenAI (OpenRouter hoặc OpenAI), key đọc từ
-  `.env` (xem `.env.example`). Chế độ này chưa được chạy thử với key thật.
+- Thêm `--real` để gọi model thật qua dịch vụ FIT-AI của khoa (xem mục bên dưới).
 
 ### Chạy thử
 
@@ -94,14 +94,45 @@ python -m helpdesk.agent "Kiểm tra giúp mình đơn TN9999" --max-repeats 0  
 python -m helpdesk.agent "Shop còn tai nghe AirBuds Pro không?" --real      # model thật
 ```
 
+## Chạy với model thật: dịch vụ FIT-AI
+
+`--real` gọi dịch vụ FIT-AI của khoa, API tương thích OpenAI:
+
+| Biến môi trường | Mặc định | Ghi chú |
+|-----------------|----------|---------|
+| `FITAI_API_KEY` | (không có) | bắt buộc, chỉ đọc từ môi trường hoặc `.env`, không bao giờ commit |
+| `FITAI_BASE_URL` | `https://api-fit.hcmus.edu.vn/v1` | |
+| `MODEL` | `Qwen-27B` | |
+| `LLM_TIMEOUT_S` | `60` | thời gian chờ mỗi request |
+
+Cài đặt:
+
+```bash
+cp .env.example .env        # rồi điền FITAI_API_KEY vào .env (.env đã nằm trong .gitignore)
+# hoặc: export FITAI_API_KEY=...        (PowerShell: $env:FITAI_API_KEY="...")
+python -m helpdesk.agent "Đơn TN1024 giao tới đâu rồi? SĐT 0901234567" --real
+python run_samples.py --real            # ghi đè runs/buoi1.txt bằng output của model thật
+```
+
+Ở chế độ `--real`, bộ phân loại ý định cũng hỏi model (trả JSON, Pydantic kiểm tra) và quay về
+bộ luật nếu model trả sai schema hoặc bị lỗi. Phần `<think>...</think>` mà model Qwen có thể
+trả kèm được bỏ đi. Các request chạy tuần tự, không bao giờ song song.
+
+Lỗi thường gặp (harness dừng với `llm_error` và in lời giải thích, không bịa câu trả lời):
+
+- **401**: key sai, hết hạn, đã bị đổi (rotate) hoặc bị thu hồi. Lấy key mới rồi đặt lại `FITAI_API_KEY`.
+- **429**: hết ngân sách gọi model trong ngày, hoặc vượt giới hạn 4 request song song. Chờ rồi chạy
+  lại, đừng chạy nhiều tiến trình cùng lúc.
+- **404**: sai base URL hoặc tên model.
+
 ## Test
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-21 test cho schema, bộ phân loại, hai tool, các lớp bảo vệ và cả 4 điều kiện dừng. Chạy
-offline, không cần API key.
+31 test cho schema, bộ phân loại, hai tool, các lớp bảo vệ, cả 5 điều kiện dừng và phần gọi
+FIT-AI (server được giả lập, nên không gọi mạng và không cần API key).
 
 ## 3 câu hỏi mẫu: `runs/buoi1.txt`
 
@@ -115,7 +146,8 @@ python run_samples.py          # chạy offline, ghi đè runs/buoi1.txt
 | 2 | "Shop còn tai nghe AirBuds Pro không ạ?" | gọi `check_inventory`, trả lời sau 2 bước (`final_answer`) |
 | 3 | "Kiểm tra giúp mình đơn TN9999 với, sđt 0912345678" | đơn không tồn tại, model giả gọi lại y hệt; bộ phát hiện lặp dừng ở bước 3 (`loop_detected`) và chuyển nhân viên, thay vì đốt hết 6 bước |
 
-`runs/buoi1.txt` được tạo ở chế độ offline (model giả, kết quả cố định), chưa chạy với model thật.
+`runs/buoi1.txt` hiện được tạo ở chế độ offline (model giả, kết quả cố định). Chạy
+`python run_samples.py --real` để tạo lại bằng model Qwen-27B của FIT-AI.
 
 ## Cấu trúc
 

@@ -9,7 +9,8 @@ Mỗi bước: dựng context -> model chọn hành động -> harness kiểm tr
   2. budget_exhausted  hết ngân sách bước max_steps                       (s1_03)
   3. loop_detected     cùng tool + cùng tham số bị gọi quá max_repeats    (s1_04)
   4. too_many_errors   quá max_tool_errors observation lỗi liên tiếp      (thêm)
-Với 2, 3, 4 agent KHÔNG bịa câu trả lời mà chuyển cho nhân viên (hand off to a human).
+  5. llm_error         gọi model thật bị lỗi (401 key hỏng, 429 hết quota...) (thêm)
+Với 2, 3, 4, 5 agent KHÔNG bịa câu trả lời mà chuyển cho nhân viên (hand off to a human).
 
 Lớp bảo vệ trước khi chạy tool:
   - tên tool lạ          -> observation {"error": "unknown tool"}
@@ -28,7 +29,7 @@ from typing import Callable, Optional
 from pydantic import BaseModel, ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.llm import assistant_msg, chat, tool_msg, tool_results  # noqa: E402
+from common.llm import REAL, LLMError, assistant_msg, chat, complete, tool_msg, tool_results  # noqa: E402
 
 from .classifier import classify  # noqa: E402
 from .schemas import Intent, IntentClassification  # noqa: E402
@@ -53,6 +54,7 @@ class StopReason(str, Enum):
     BUDGET_EXHAUSTED = "budget_exhausted"
     LOOP_DETECTED = "loop_detected"
     TOO_MANY_ERRORS = "too_many_errors"
+    LLM_ERROR = "llm_error"
 
 
 class HarnessConfig(BaseModel):
@@ -174,18 +176,24 @@ def fake_model(messages, tools):
 # Vòng lặp chính
 # --------------------------------------------------------------------------------------
 def run(question: str, config: HarnessConfig = HarnessConfig(),
-        fake: Callable = fake_model, log: Callable[[str], None] = print) -> RunResult:
+        fake: Callable = fake_model, log: Callable[[str], None] = print,
+        classifier_llm: Optional[Callable[[str, str], str]] = complete if REAL else None) -> RunResult:
     trace: list[str] = []
 
     def note(line: str):
         trace.append(line)
         log(line)
 
-    classification = classify(question)               # tính năng 1, đã qua Pydantic
+    try:                                               # tính năng 1, kết quả đã qua Pydantic
+        classification = classify(question, llm=classifier_llm)
+    except LLMError as e:                              # model lỗi thì vẫn phân loại được bằng luật
+        note(f"  classifier: model lỗi, dùng bộ luật ({e})")
+        classification = classify(question)
     note(f"  intent: {classification.model_dump_json()}")
 
-    messages = [{"role": "system", "content": SYSTEM},
-                {"role": "system", "content": "Phân loại ý định (harness): " + classification.model_dump_json()},
+    # Một system message duy nhất: một số chat template (vd. Qwen) không nhận nhiều system message.
+    messages = [{"role": "system", "content": SYSTEM + "\n\nPhân loại ý định (do harness tính): "
+                 + classification.model_dump_json()},
                 {"role": "user", "content": question}]
     detector = LoopDetector(config.max_repeats)
     consecutive_errors = 0
@@ -197,7 +205,10 @@ def run(question: str, config: HarnessConfig = HarnessConfig(),
                          answer=HANDOFF.format(ticket=ticket), handed_off=True, trace=trace)
 
     for step in range(1, config.max_steps + 1):       # điều kiện dừng 2: ngân sách bước
-        reply = chat(messages, SCHEMAS, fake=fake)     # model chọn hành động tiếp theo
+        try:
+            reply = chat(messages, SCHEMAS, fake=fake)  # model chọn hành động tiếp theo
+        except LLMError as e:                          # điều kiện dừng 5: model lỗi
+            return stop(StopReason.LLM_ERROR, step, str(e))
         messages.append(assistant_msg(reply))
         if not reply["tool_calls"]:                    # điều kiện dừng 1: có câu trả lời
             note(f"  step {step}: final answer")

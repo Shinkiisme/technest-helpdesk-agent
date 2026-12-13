@@ -48,12 +48,23 @@ PROMPT = (
 )
 
 
+JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def parse_llm_json(raw: str) -> IntentClassification:
+    """Lấy object JSON đầu tiên trong câu trả lời (model hay bọc trong ```json ... ```) rồi kiểm tra."""
+    m = JSON_OBJECT.search(raw or "")
+    if not m:
+        raise ValueError("không có JSON trong câu trả lời")
+    return IntentClassification.model_validate(json.loads(m.group(0)))
+
+
 def classify(text: str, llm: Optional[Callable[[str, str], str]] = None) -> IntentClassification:
-    """llm(system_prompt, user_text) -> chuỗi JSON. Không có llm thì dùng bộ luật."""
+    """llm(system_prompt, user_text) -> chuỗi JSON. Không có llm, hoặc model trả JSON sai schema,
+    thì dùng bộ luật."""
     if llm is None:
         return classify_rules(text)
-    raw = llm(PROMPT, text)
     try:
-        return IntentClassification.model_validate(json.loads(raw))
-    except (json.JSONDecodeError, ValidationError):
+        return parse_llm_json(llm(PROMPT, text))
+    except (ValueError, ValidationError):   # json.JSONDecodeError cũng là ValueError
         return classify_rules(text)

@@ -5,18 +5,19 @@
   mode(), MODEL, REAL
 
 Mặc định chạy offline: `chat` gọi hàm `fake(messages, tools)` do từng demo tự viết, nên kết quả
-cố định và không cần API key. Thêm `--real` vào dòng lệnh để gọi model thật qua API kiểu OpenAI
-(OpenRouter hoặc OpenAI), đọc key từ file .env:
+cố định và không cần API key. Thêm `--real` vào dòng lệnh để gọi model thật qua dịch vụ FIT-AI
+của khoa (API tương thích OpenAI). Cấu hình đọc từ biến môi trường hoặc file .env:
 
-  OPENROUTER_API_KEY=...   (hoặc OPENAI_API_KEY=...)
-  OPENAI_BASE_URL=...      (tuỳ chọn; mặc định https://openrouter.ai/api/v1 khi dùng OpenRouter)
-  MODEL=openai/gpt-4o-mini (tuỳ chọn)
+  FITAI_API_KEY=...                                   (bắt buộc khi --real, KHÔNG commit)
+  FITAI_BASE_URL=https://api-fit.hcmus.edu.vn/v1      (tuỳ chọn, đây là mặc định)
+  MODEL=Qwen-27B                                      (tuỳ chọn, đây là mặc định)
 
 File này viết lại theo giao diện mà s1_03/s1_04 dùng (file gốc của khoá không có trong repo),
 chỉ dùng thư viện chuẩn của Python.
 """
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -41,12 +42,39 @@ REAL = "--real" in sys.argv
 if REAL:
     sys.argv = [a for a in sys.argv if a != "--real"]
 
-MODEL = os.environ.get("MODEL", "openai/gpt-4o-mini")
+DEFAULT_BASE_URL = "https://api-fit.hcmus.edu.vn/v1"
+DEFAULT_MODEL = "Qwen-27B"
+BASE_URL = os.environ.get("FITAI_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
+MODEL = os.environ.get("MODEL", DEFAULT_MODEL)
 TIMEOUT_S = float(os.environ.get("LLM_TIMEOUT_S", "60"))
 
 
+class LLMError(RuntimeError):
+    """Lỗi khi gọi model thật, đã kèm lời giải thích dễ hiểu. Harness bắt lỗi này để dừng gọn."""
+
+    def __init__(self, message: str, status: int = None):
+        super().__init__(message)
+        self.status = status
+
+
+def explain_http_error(status: int, body: str = "") -> str:
+    """Đổi mã lỗi HTTP của dịch vụ FIT-AI thành lời giải thích."""
+    detail = f" Chi tiết từ server: {body[:200]}" if body else ""
+    if status == 401:
+        return ("401 Unauthorized: FITAI_API_KEY sai, đã hết hạn, đã bị đổi (rotate) hoặc bị thu hồi. "
+                "Lấy key mới rồi đặt lại biến môi trường FITAI_API_KEY." + detail)
+    if status == 429:
+        return ("429 Too Many Requests: đã dùng hết ngân sách gọi model trong ngày hoặc vượt giới hạn "
+                "4 request song song. Chờ rồi chạy lại, và đừng chạy nhiều tiến trình cùng lúc." + detail)
+    if status == 404:
+        return (f"404 Not Found: sai base URL ({BASE_URL}) hoặc model '{MODEL}' không tồn tại." + detail)
+    if status >= 500:
+        return f"{status}: dịch vụ FIT-AI đang lỗi phía server, thử lại sau." + detail
+    return f"HTTP {status} khi gọi {BASE_URL}." + detail
+
+
 def mode() -> str:
-    return f"real ({MODEL})" if REAL else "fake (offline, deterministic)"
+    return f"real ({MODEL} @ {BASE_URL})" if REAL else "fake (offline, deterministic)"
 
 
 def tool_schema(name: str, description: str, properties: dict, required=None) -> dict:
@@ -82,29 +110,63 @@ def tool_results(messages: list) -> list:
     return out
 
 
-def _real_chat(messages: list, tools: list) -> dict:
-    key = os.environ.get("OPENROUTER_API_KEY") or os.environ.get("OPENAI_API_KEY")
+_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+
+def _post(body: dict) -> dict:
+    key = os.environ.get("FITAI_API_KEY")
     if not key:
-        raise RuntimeError("--real cần OPENROUTER_API_KEY hoặc OPENAI_API_KEY trong .env")
-    default_base = "https://openrouter.ai/api/v1" if os.environ.get("OPENROUTER_API_KEY") else "https://api.openai.com/v1"
-    base = os.environ.get("OPENAI_BASE_URL", default_base).rstrip("/")
+        raise LLMError("--real cần biến môi trường FITAI_API_KEY (đặt bằng export hoặc trong file .env).")
+    req = urllib.request.Request(f"{BASE_URL}/chat/completions", data=json.dumps(body).encode("utf-8"),
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        body_text = e.read().decode("utf-8", "replace") if e.fp else ""
+        raise LLMError(explain_http_error(e.code, body_text), status=e.code) from None
+    except urllib.error.URLError as e:
+        raise LLMError(f"Không kết nối được tới {BASE_URL}: {e.reason}") from None
+    except TimeoutError:
+        raise LLMError(f"Quá {TIMEOUT_S:.0f}s mà {BASE_URL} chưa trả lời.") from None
+    except json.JSONDecodeError:
+        raise LLMError("Server trả về dữ liệu không phải JSON.") from None
+
+
+def _clean(text):
+    """Bỏ phần suy nghĩ <think>...</think> mà một số model Qwen trả kèm."""
+    return _THINK_RE.sub("", text).strip() if text else text
+
+
+def parse_reply(data: dict) -> dict:
+    """Đổi response kiểu OpenAI thành {"content", "tool_calls"} như chế độ fake."""
+    try:
+        msg = data["choices"][0]["message"]
+    except (KeyError, IndexError, TypeError):
+        raise LLMError(f"Response không đúng định dạng OpenAI: {str(data)[:200]}") from None
+    calls = []
+    for i, c in enumerate(msg.get("tool_calls") or []):
+        fn = c.get("function") or {}
+        raw = fn.get("arguments") or "{}"
+        try:
+            args = json.loads(raw) if isinstance(raw, str) else dict(raw)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            args = {"__unparsed__": raw}        # để harness báo "invalid arguments"
+        calls.append({"id": c.get("id") or f"call_{i}", "name": fn.get("name", ""), "args": args})
+    return {"content": _clean(msg.get("content")), "tool_calls": calls}
+
+
+def _real_chat(messages: list, tools: list) -> dict:
     body = {"model": MODEL, "messages": messages, "temperature": 0}
     if tools:
         body["tools"] = tools
-    req = urllib.request.Request(f"{base}/chat/completions", data=json.dumps(body).encode("utf-8"),
-                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    msg = data["choices"][0]["message"]
-    calls = []
-    for c in msg.get("tool_calls") or []:
-        raw = c["function"].get("arguments") or "{}"
-        try:
-            args = json.loads(raw)
-        except json.JSONDecodeError:
-            args = {"__unparsed__": raw}        # để harness báo "tham số không hợp lệ"
-        calls.append({"id": c["id"], "name": c["function"]["name"], "args": args})
-    return {"content": msg.get("content"), "tool_calls": calls}
+    return parse_reply(_post(body))
+
+
+def complete(system: str, user: str) -> str:
+    """Một lượt hỏi đáp không có tool, trả về text (dùng cho bộ phân loại ý định)."""
+    reply = _real_chat([{"role": "system", "content": system}, {"role": "user", "content": user}], [])
+    return reply["content"] or ""
 
 
 def chat(messages: list, tools: list, fake=None) -> dict:
