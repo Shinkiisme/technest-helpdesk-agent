@@ -21,17 +21,18 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 import zlib
 from enum import Enum
 from pathlib import Path
 from typing import Callable, Optional
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.llm import REAL, LLMError, assistant_msg, chat, complete, tool_msg, tool_results  # noqa: E402
 
-from .classifier import classify  # noqa: E402
+from .classifier import classify, classify_rules  # noqa: E402
 from .schemas import Intent, IntentClassification  # noqa: E402
 from .tools import REGISTRY  # noqa: E402
 
@@ -49,6 +50,10 @@ HANDOFF = ("TechNest đã chuyển yêu cầu của anh/chị cho nhân viên h�
            "nhân viên sẽ liên hệ lại sớm. Mã yêu cầu: {ticket}.")
 
 
+# Agent chỉ ghi nhận các loại này, việc xử lý thật là của nhân viên
+NEEDS_STAFF = {Intent.RETURN_REFUND, Intent.CHANGE_DELIVERY, Intent.WARRANTY, Intent.OTHER}
+
+
 class StopReason(str, Enum):
     FINAL_ANSWER = "final_answer"
     BUDGET_EXHAUSTED = "budget_exhausted"
@@ -58,9 +63,9 @@ class StopReason(str, Enum):
 
 
 class HarnessConfig(BaseModel):
-    max_steps: int = 6           # ngân sách bước: số lần gọi model tối đa
-    max_repeats: Optional[int] = 2   # None = tắt bộ phát hiện lặp
-    max_tool_errors: int = 3     # số observation lỗi liên tiếp tối đa
+    max_steps: int = Field(6, ge=1)                  # ngân sách bước: số lần gọi model tối đa
+    max_repeats: Optional[int] = Field(2, ge=1)      # None = tắt bộ phát hiện lặp
+    max_tool_errors: int = Field(3, ge=1)            # số observation lỗi liên tiếp tối đa
 
 
 class RunResult(BaseModel):
@@ -83,7 +88,8 @@ class LoopDetector:
 
     @staticmethod
     def key(name: str, args: dict) -> str:
-        return name + json.dumps(args, sort_keys=True, ensure_ascii=False)
+        # không phân biệt hoa thường: "airbuds pro" và "AirBuds Pro" là cùng một lời gọi
+        return (name + json.dumps(args, sort_keys=True, ensure_ascii=False)).casefold()
 
     def record(self, name: str, args: dict) -> int:
         k = self.key(name, args)
@@ -119,7 +125,8 @@ PRODUCT_RE = re.compile(r"(?:còn|có)\s+(?:bán\s+)?(.+?)\s+(?:không|ko|hông|
 
 
 def _last_user(messages):
-    return next(m["content"] for m in reversed(messages) if m["role"] == "user")
+    text = next(m["content"] for m in reversed(messages) if m["role"] == "user")
+    return unicodedata.normalize("NFC", text)
 
 
 def _last_call(messages):
@@ -145,7 +152,7 @@ def fake_model(messages, tools):
         if "error" in last:                           # mô phỏng model cứ thử lại
             return {"content": None, "tool_calls": [{"id": cid, **_last_call(messages)}]}
         if "order_id" in last:
-            eta = f", dự kiến giao {last['eta']}" if last["status"] != "delivered" else ""
+            eta = f", dự kiến giao {last['eta']}" if last["status"] in ("processing", "shipping") else ""
             return {"content": f"Đơn {last['order_id']} ({', '.join(last['items'])}) hiện {last['status_vi']}, "
                                f"vị trí: {last['location']}{eta}. Cập nhật lúc {last['last_update']}.",
                     "tool_calls": []}
@@ -195,6 +202,8 @@ def run(question: str, config: HarnessConfig = HarnessConfig(),
     messages = [{"role": "system", "content": SYSTEM + "\n\nPhân loại ý định (do harness tính): "
                  + classification.model_dump_json()},
                 {"role": "user", "content": question}]
+    # SĐT khách tự ghi trong tin nhắn (lấy bằng regex, không tin model) luôn được dùng để xác minh đơn
+    customer_phone = classify_rules(question).phone
     detector = LoopDetector(config.max_repeats)
     consecutive_errors = 0
 
@@ -211,12 +220,16 @@ def run(question: str, config: HarnessConfig = HarnessConfig(),
             return stop(StopReason.LLM_ERROR, step, str(e))
         messages.append(assistant_msg(reply))
         if not reply["tool_calls"]:                    # điều kiện dừng 1: có câu trả lời
+            if not (reply["content"] or "").strip():
+                return stop(StopReason.LLM_ERROR, step, "model trả về câu trả lời rỗng")
             note(f"  step {step}: final answer")
             return RunResult(question=question, classification=classification,
-                             stop_reason=StopReason.FINAL_ANSWER, steps=step, answer=reply["content"] or "",
-                             handed_off=False, trace=trace)
+                             stop_reason=StopReason.FINAL_ANSWER, steps=step, answer=reply["content"],
+                             handed_off=classification.intent in NEEDS_STAFF, trace=trace)
         for call in reply["tool_calls"]:
             name, args = call["name"], call.get("args") or {}
+            if name == "lookup_order" and customer_phone and isinstance(args, dict):
+                args = {**args, "phone": customer_phone}
             # Chuẩn hoá tham số trước khi đếm, để 'tn1024' và 'TN1024' tính là cùng một lời gọi
             spec = REGISTRY.get(name)
             try:
