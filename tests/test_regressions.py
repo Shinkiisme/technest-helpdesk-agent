@@ -1,9 +1,15 @@
 """Regression test cho các lỗi tìm được khi review."""
+import http.client
+import tempfile
 import unicodedata
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from pydantic import ValidationError
 
+import common.llm as llm
+import run_samples
 from helpdesk.agent import HarnessConfig, LoopDetector, StopReason, run
 from helpdesk.classifier import classify
 from helpdesk.schemas import Intent
@@ -77,6 +83,37 @@ class InventoryRegressionTest(unittest.TestCase):
         self.assertEqual(check_inventory("sạc 65w")["sku"], "CHG-065")
         self.assertEqual(check_inventory("chuột M210")["sku"], "MSE-210")
         self.assertEqual(check_inventory("tai nghe AirBuds Pro còn ko shop?")["sku"], "AUD-001")
+
+
+class RealModeRegressionTest(unittest.TestCase):
+    def test_dropped_connection_becomes_llm_error(self):
+        for exc in [http.client.RemoteDisconnected("x"), ConnectionResetError("x")]:
+            with mock.patch.dict("os.environ", {"FITAI_API_KEY": "k"}), \
+                    mock.patch("urllib.request.urlopen", side_effect=exc), self.assertRaises(llm.LLMError):
+                llm._real_chat([], [])
+
+    def test_null_message_is_llm_error(self):
+        with self.assertRaises(llm.LLMError):
+            llm.parse_reply({"choices": [{"message": None}]})
+
+    def test_strips_unopened_think(self):
+        reply = llm.parse_reply({"choices": [{"message": {"content": "nghĩ...</think>Chào"}}]})
+        self.assertEqual(reply["content"], "Chào")
+
+    def test_api_failure_keeps_previous_output(self):
+        def broken(question, config, log):
+            return run(question, config, fake=failing, log=log)
+
+        def failing(messages, tools):
+            raise llm.LLMError("429")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "buoi1.txt"
+            out.write_text("cũ", encoding="utf-8")
+            with mock.patch.object(run_samples, "OUT", out), mock.patch.object(run_samples, "run", broken), \
+                    mock.patch("builtins.print"), self.assertRaises(SystemExit):
+                run_samples.main()
+            self.assertEqual(out.read_text(encoding="utf-8"), "cũ")
 
 
 if __name__ == "__main__":

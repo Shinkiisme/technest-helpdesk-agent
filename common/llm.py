@@ -15,6 +15,7 @@ của khoa (API tương thích OpenAI). Cấu hình đọc từ biến môi trư
 File này viết lại theo giao diện mà s1_03/s1_04 dùng (file gốc của khoá không có trong repo),
 chỉ dùng thư viện chuẩn của Python.
 """
+import http.client
 import json
 import os
 import re
@@ -129,20 +130,24 @@ def _post(body: dict) -> dict:
         raise LLMError(f"Không kết nối được tới {BASE_URL}: {e.reason}") from None
     except TimeoutError:
         raise LLMError(f"Quá {TIMEOUT_S:.0f}s mà {BASE_URL} chưa trả lời.") from None
-    except json.JSONDecodeError:
+    except (OSError, http.client.HTTPException) as e:          # server ngắt giữa chừng
+        raise LLMError(f"Mất kết nối tới {BASE_URL}: {type(e).__name__}") from None
+    except ValueError:                                         # JSON hỏng hoặc không phải UTF-8
         raise LLMError("Server trả về dữ liệu không phải JSON.") from None
 
 
 def _clean(text):
     """Bỏ phần suy nghĩ <think>...</think> mà một số model Qwen trả kèm."""
-    return _THINK_RE.sub("", text).strip() if text else text
+    # một số template chỉ trả thẻ đóng </think>, phần trước nó vẫn là suy nghĩ
+    return _THINK_RE.sub("", text).split("</think>")[-1].strip() if text else text
 
 
 def parse_reply(data: dict) -> dict:
     """Đổi response kiểu OpenAI thành {"content", "tool_calls"} như chế độ fake."""
     try:
         msg = data["choices"][0]["message"]
-    except (KeyError, IndexError, TypeError):
+        msg.get                                                # message: null cũng là sai định dạng
+    except (KeyError, IndexError, TypeError, AttributeError):
         raise LLMError(f"Response không đúng định dạng OpenAI: {str(data)[:200]}") from None
     calls = []
     for i, c in enumerate(msg.get("tool_calls") or []):

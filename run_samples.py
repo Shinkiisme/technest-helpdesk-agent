@@ -6,7 +6,7 @@ Run:  python run_samples.py           (offline, model giả)
 from pathlib import Path
 
 from common.llm import mode
-from helpdesk.agent import HarnessConfig, run
+from helpdesk.agent import HarnessConfig, StopReason, run
 
 SAMPLES = [
     "Đơn TN1024 của mình giao tới đâu rồi? SĐT 0901234567",          # tra đơn hàng
@@ -24,6 +24,8 @@ def main():
         print(line)
         lines.append(line)
 
+    llm_failed = False
+
     log("TechNest Helpdesk Agent - Lab Buổi 1")
     log(f"mode: {mode()}")
     log(f"harness: {CONFIG.model_dump_json()}")
@@ -34,6 +36,9 @@ def main():
         r = run(q, CONFIG, log=log)
         log(f"=> stop_reason: {r.stop_reason.value} | steps: {r.steps} | handed_off: {r.handed_off}")
         log(f"=> Trả lời: {r.answer}")
+        llm_failed |= r.stop_reason == StopReason.LLM_ERROR or any("model lỗi" in t for t in r.trace)
+    if llm_failed:
+        raise SystemExit("\nModel thật bị lỗi: giữ nguyên runs/buoi1.txt, không ghi đè bằng log lỗi.")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"\nĐã ghi {OUT.relative_to(Path(__file__).resolve().parent)}")
