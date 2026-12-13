@@ -46,6 +46,7 @@ class RealClientTest(unittest.TestCase):
         req = urlopen.call_args[0][0]
         self.assertEqual(req.full_url, "https://api-fit.hcmus.edu.vn/v1/chat/completions")
         self.assertEqual(req.get_header("Authorization"), "Bearer test-key")
+        self.assertFalse(req.get_header("User-agent", "Python-urllib").startswith("Python-urllib"))
         self.assertEqual(reply["content"], "")
         self.assertEqual(reply["tool_calls"][0]["args"], {"order_id": "TN1024"})
         self.assertIn("__unparsed__", reply["tool_calls"][1]["args"])

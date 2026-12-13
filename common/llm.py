@@ -119,7 +119,9 @@ def _post(body: dict) -> dict:
     if not key:
         raise LLMError("--real cần biến môi trường FITAI_API_KEY (đặt bằng export hoặc trong file .env).")
     req = urllib.request.Request(f"{BASE_URL}/chat/completions", data=json.dumps(body).encode("utf-8"),
-                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                          # proxy của FIT-AI trả 403 cho User-Agent mặc định "Python-urllib"
+                                          "User-Agent": "technest-helpdesk/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
             return json.loads(resp.read().decode("utf-8"))
