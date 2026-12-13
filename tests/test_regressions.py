@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from helpdesk.agent import HarnessConfig, LoopDetector, StopReason, run
 from helpdesk.classifier import classify
 from helpdesk.schemas import Intent
+from helpdesk.tools import check_inventory
 
 QUIET = dict(log=lambda line: None)
 
@@ -65,6 +66,17 @@ class ClassifierRegressionTest(unittest.TestCase):
 
     def test_phone_not_cut_from_longer_number(self):
         self.assertIsNone(classify("mã vận đơn 1230901234567899").phone)
+
+
+class InventoryRegressionTest(unittest.TestCase):
+    def test_matches_whole_words_only(self):
+        for fragment in ["an", "on", "ai"]:
+            self.assertIn("error", check_inventory(fragment))
+
+    def test_matches_partial_product_name(self):
+        self.assertEqual(check_inventory("sạc 65w")["sku"], "CHG-065")
+        self.assertEqual(check_inventory("chuột M210")["sku"], "MSE-210")
+        self.assertEqual(check_inventory("tai nghe AirBuds Pro còn ko shop?")["sku"], "AUD-001")
 
 
 if __name__ == "__main__":

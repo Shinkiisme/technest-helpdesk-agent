@@ -7,6 +7,7 @@ Tool trả về dict nhỏ, có cấu trúc (giống observation trong s1_03). L
 {"error": ...} thay vì raise, để vòng lặp agent đưa lỗi lại cho model như một observation.
 """
 import json
+import re
 import unicodedata
 from pathlib import Path
 from typing import Optional
@@ -48,10 +49,13 @@ def lookup_order(order_id: str = "", phone: str = None) -> dict:
 
 def check_inventory(product: str = "") -> dict:
     q = _fold(product or "").strip()
-    if not q:
+    words = re.findall(r"\w+", q)
+    if not words:
         return {"error": "thiếu tên sản phẩm"}
     for p in _load("inventory.json"):
-        if q == _fold(p["sku"]) or q in _fold(p["name"]) or _fold(p["name"]) in q:
+        name = re.findall(r"\w+", _fold(p["name"]))
+        # so theo từ nguyên vẹn: "an" không khớp "nhanh", còn "sạc 65w" khớp "Sạc nhanh GaN 65W"
+        if q == _fold(p["sku"]) or set(words) <= set(name) or f' {" ".join(name)} ' in f' {" ".join(words)} ':
             total = sum(p["stock"].values())
             return {"sku": p["sku"], "name": p["name"], "price_vnd": p["price_vnd"],
                     "in_stock": total > 0, "total": total, "by_location": p["stock"]}
