@@ -36,8 +36,8 @@ Tin nhắn không thuộc 5 loại trên được gán `other` và chuyển cho 
 - Dữ liệu giả: `data/orders.json` (3 đơn hàng) và `data/inventory.json` (5 sản phẩm, tồn
   kho theo chi nhánh Quận 1, Thủ Đức và kho online).
 - `helpdesk/tools.py`:
-  - `lookup_order(order_id, phone=None)`: tra trạng thái đơn. Nếu khách đưa SĐT mà không
-    khớp với đơn thì trả lỗi, không lộ thông tin đơn.
+  - `lookup_order(order_id, phone=None)`: tra trạng thái đơn. Thiếu SĐT đặt hàng hoặc SĐT
+    không khớp thì trả lỗi, không lộ thông tin đơn.
   - `check_inventory(product)`: tra tồn kho theo tên (không phân biệt dấu, hoa thường)
     hoặc SKU, so theo từ nguyên vẹn.
 - Mỗi tool có một model Pydantic cho tham số (`LookupOrderArgs`, `CheckInventoryArgs`).
@@ -68,9 +68,8 @@ Ba giới hạn `max_steps`, `max_repeats`, `max_tool_errors` phải từ 1 tr�
 `--max-repeats 0`, là tắt bộ phát hiện lặp). Câu trả lời cho đổi trả, đổi giao hàng, bảo hành và
 `other` có `handed_off=True` vì việc xử lý thật là của nhân viên.
 
-**Xác minh SĐT:** nếu tin nhắn của khách có SĐT, harness luôn gắn số đó vào `lookup_order`, model
-không bỏ hay đổi được. Giới hạn đã biết: SĐT là tuỳ chọn, nên khách chỉ đưa mã đơn vẫn xem được
-trạng thái đơn (không có tên, SĐT hay địa chỉ).
+**Xác minh SĐT:** muốn tra đơn, khách phải ghi SĐT đặt hàng trong tin nhắn. Harness chỉ lấy số từ
+tin nhắn đó, model không bịa, bỏ hay đổi được.
 
 Lớp bảo vệ trước khi chạy tool (đều trả về observation có cấu trúc, agent không bị sập):
 
@@ -99,7 +98,7 @@ s1_03 và s1_04 import `common.llm` của khoá, file này không được phát
 python -m venv .venv && source .venv/bin/activate   # cần Python 3.9+; Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python -m helpdesk.agent "Đơn TN1024 của mình giao tới đâu rồi? SĐT 0901234567"
-python -m helpdesk.agent "Kiểm tra giúp mình đơn TN9999" --max-repeats 0   # tắt bộ phát hiện lặp
+python -m helpdesk.agent "Kiểm tra giúp mình đơn TN9999, sđt 0912345678" --max-repeats 0   # tắt bộ phát hiện lặp
 python -m helpdesk.agent "Shop còn tai nghe AirBuds Pro không?" --real      # model thật
 ```
 
@@ -140,7 +139,7 @@ Lỗi thường gặp (harness dừng với `llm_error` và in lời giải thí
 python -m unittest discover -s tests -t . -v
 ```
 
-44 test cho schema, bộ phân loại, hai tool, các lớp bảo vệ, cả 5 điều kiện dừng và phần gọi
+46 test cho schema, bộ phân loại, hai tool, các lớp bảo vệ, cả 5 điều kiện dừng và phần gọi
 FIT-AI (server được giả lập, nên không gọi mạng và không cần API key).
 
 ## 3 câu hỏi mẫu: `runs/buoi1.txt`

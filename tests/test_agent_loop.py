@@ -21,13 +21,13 @@ class StopConditionsTest(unittest.TestCase):
 
     def test_budget_exhausted_without_detector(self):
         cfg = HarnessConfig(max_steps=4, max_repeats=None, max_tool_errors=99)
-        r = run("Đơn TN9999 đâu rồi?", cfg, **QUIET)
+        r = run("Đơn TN9999 đâu rồi? sđt 0912345678", cfg, **QUIET)
         self.assertEqual(r.stop_reason, StopReason.BUDGET_EXHAUSTED)
         self.assertEqual(r.steps, 4)
         self.assertTrue(r.handed_off)
 
     def test_loop_detected_before_budget(self):
-        r = run("Đơn TN9999 đâu rồi?", HarnessConfig(max_steps=10, max_repeats=2), **QUIET)
+        r = run("Đơn TN9999 đâu rồi? sđt 0912345678", HarnessConfig(max_steps=10, max_repeats=2), **QUIET)
         self.assertEqual(r.stop_reason, StopReason.LOOP_DETECTED)
         self.assertEqual(r.steps, 3)
 
@@ -63,7 +63,7 @@ class GuardsTest(unittest.TestCase):
         self.assertEqual(obs["error"], "invalid arguments")
 
     def test_valid_args_are_normalized(self):
-        obs, clean = execute_tool("lookup_order", {"order_id": "tn1007"})
+        obs, clean = execute_tool("lookup_order", {"order_id": "tn1007", "phone": "0987654321"})
         self.assertEqual(clean["order_id"], "TN1007")
         self.assertEqual(obs["status"], "delivered")
 

@@ -41,7 +41,7 @@ SCHEMAS = [spec.schema_for_llm() for spec in REGISTRY.values()]
 SYSTEM = (
     "Bạn là nhân viên chăm sóc khách hàng của TechNest, cửa hàng phụ kiện điện thoại và laptop. "
     "Chỉ dùng tool để lấy dữ kiện về đơn hàng và tồn kho, không tự bịa. "
-    "Tra đơn cần mã đơn dạng TN + 4 số; nếu khách chưa đưa mã thì hỏi lại. "
+    "Tra đơn cần mã đơn dạng TN + 4 số và SĐT đặt hàng; khách chưa đưa đủ thì hỏi lại, đừng gọi tool. "
     "Đổi trả, đổi thông tin giao hàng và bảo hành thì ghi nhận rồi báo sẽ chuyển nhân viên. "
     "Trả lời ngắn gọn bằng tiếng Việt, xưng 'TechNest' và gọi khách là 'anh/chị'."
 )
@@ -167,9 +167,9 @@ def fake_model(messages, tools):
         if not cls.order_id:
             return {"content": "Anh/chị cho TechNest xin mã đơn (dạng TN + 4 số) để tra giúp nhé.",
                     "tool_calls": []}
-        args = {"order_id": cls.order_id}
-        if cls.phone:
-            args["phone"] = cls.phone
+        if not cls.phone:
+            return {"content": "Anh/chị cho TechNest xin SĐT đặt hàng để xác minh đơn nhé.", "tool_calls": []}
+        args = {"order_id": cls.order_id, "phone": cls.phone}
         return {"content": None, "tool_calls": [{"id": cid, "name": "lookup_order", "args": args}]}
     if cls.intent == Intent.STOCK_CHECK:
         m = PRODUCT_RE.search(question)
@@ -202,7 +202,7 @@ def run(question: str, config: HarnessConfig = HarnessConfig(),
     messages = [{"role": "system", "content": SYSTEM + "\n\nPhân loại ý định (do harness tính): "
                  + classification.model_dump_json()},
                 {"role": "user", "content": question}]
-    # SĐT khách tự ghi trong tin nhắn (lấy bằng regex, không tin model) luôn được dùng để xác minh đơn
+    # SĐT xác minh chỉ lấy từ tin nhắn của khách (bằng regex), không lấy từ model
     customer_phone = classify_rules(question).phone
     detector = LoopDetector(config.max_repeats)
     consecutive_errors = 0
@@ -228,7 +228,7 @@ def run(question: str, config: HarnessConfig = HarnessConfig(),
                              handed_off=classification.intent in NEEDS_STAFF, trace=trace)
         for call in reply["tool_calls"]:
             name, args = call["name"], call.get("args") or {}
-            if name == "lookup_order" and customer_phone and isinstance(args, dict):
+            if name == "lookup_order" and isinstance(args, dict):
                 args = {**args, "phone": customer_phone}
             # Chuẩn hoá tham số trước khi đếm, để 'tn1024' và 'TN1024' tính là cùng một lời gọi
             spec = REGISTRY.get(name)

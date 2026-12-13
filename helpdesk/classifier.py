@@ -15,8 +15,9 @@ from .schemas import Intent, IntentClassification
 
 # Thứ tự quan trọng: ý định cụ thể hơn được xét trước.
 KEYWORDS = [
+    (Intent.RETURN_REFUND, ["đổi trả", "trả hàng", "hoàn tiền"]),   # khách nói rõ muốn gì thì ưu tiên
     (Intent.WARRANTY, ["bảo hành", "khiếu nại", "liệt phím", "bị hư", "hỏng", "kém chất lượng"]),
-    (Intent.RETURN_REFUND, ["đổi trả", "trả hàng", "hoàn tiền", "đổi cái khác", "bị lỗi", "refund"]),
+    (Intent.RETURN_REFUND, ["đổi cái khác", "bị lỗi", "refund"]),
     (Intent.CHANGE_DELIVERY, ["đổi địa chỉ", "đổi sđt", "đổi số", "giao lúc", "đổi giờ giao", "đổi thời gian giao", "dời ngày giao"]),
     (Intent.STOCK_CHECK, ["còn hàng", "còn không", "tồn kho", "hết hàng", "còn bán", "shop còn", "có sẵn", "còn ko", "có bán"]),
     (Intent.ORDER_STATUS, ["đơn", "giao tới đâu", "khi nào giao", "kiểm tra đơn", "tra đơn", "vận chuyển"]),

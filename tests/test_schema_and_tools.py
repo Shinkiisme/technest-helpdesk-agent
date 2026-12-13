@@ -64,7 +64,7 @@ class ToolsTest(unittest.TestCase):
         self.assertNotIn("items", r)
 
     def test_lookup_order_not_found(self):
-        self.assertIn("error", lookup_order("TN9999"))
+        self.assertIn("error", lookup_order("TN9999", "0901234567"))
 
     def test_check_inventory_by_name_without_accents_and_by_sku(self):
         self.assertEqual(check_inventory("sac nhanh gan")["sku"], "CHG-065")

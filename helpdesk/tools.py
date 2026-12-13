@@ -34,9 +34,11 @@ def _fold(s: str) -> str:
 
 def lookup_order(order_id: str = "", phone: str = None) -> dict:
     order_id = (order_id or "").strip().upper()
+    if not phone:                       # kiểm tra trước khi tìm, để không lộ cả việc đơn có tồn tại
+        return {"error": "cần SĐT đặt hàng để xác minh trước khi tra đơn"}
     for o in _load("orders.json"):
         if o["order_id"] == order_id:
-            if phone and phone != o["phone"]:
+            if phone != o["phone"]:
                 # Không lộ thông tin đơn khi SĐT không khớp
                 return {"error": f"SĐT không khớp với đơn {order_id}"}
             return {"order_id": o["order_id"], "status": o["status"],
@@ -100,7 +102,7 @@ class ToolSpec(BaseModel):
 REGISTRY = {
     "lookup_order": ToolSpec(name="lookup_order", fn=lookup_order, args_model=LookupOrderArgs,
                              description="Tra trạng thái MỘT đơn hàng theo mã đơn (TN + 4 số), "
-                                         "kèm SĐT để xác minh nếu khách có cung cấp. Chỉ đọc."),
+                                         "bắt buộc có SĐT đặt hàng do khách cung cấp để xác minh. Chỉ đọc."),
     "check_inventory": ToolSpec(name="check_inventory", fn=check_inventory, args_model=CheckInventoryArgs,
                                 description="Tra tồn kho MỘT sản phẩm theo tên hoặc SKU, "
                                             "trả về số lượng theo từng chi nhánh. Chỉ đọc."),

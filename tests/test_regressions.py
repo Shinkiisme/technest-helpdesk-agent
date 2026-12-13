@@ -38,6 +38,17 @@ class HarnessRegressionTest(unittest.TestCase):
         self.assertIn("không khớp", step)
         self.assertNotIn("AirBuds", step)
 
+    def test_order_hidden_without_customer_phone(self):
+        calls = [("lookup_order", {"order_id": "TN1024", "phone": "0901234567"})]   # model tự bịa SĐT
+        r = run("Đơn TN1024 đâu rồi?", fake=script(*calls), **QUIET)
+        step = next(line for line in r.trace if "step 1" in line)
+        self.assertIn("cần SĐT", step)
+        self.assertNotIn("AirBuds", step)
+        self.assertIn("SĐT", run("Đơn TN1024 đâu rồi?", **QUIET).answer)
+
+    def test_explicit_return_request_beats_warranty(self):
+        self.assertEqual(classify("Mình muốn đổi trả vì sạc bị hỏng").intent, Intent.RETURN_REFUND)
+
     def test_empty_answer_hands_off(self):
         r = run("x", fake=script(), **QUIET)
         self.assertEqual(r.stop_reason, StopReason.LLM_ERROR)
