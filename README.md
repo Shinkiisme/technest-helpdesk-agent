@@ -102,3 +102,30 @@ python -m unittest discover -s tests -t . -v
 
 21 test cho schema, bộ phân loại, hai tool, các lớp bảo vệ và cả 4 điều kiện dừng. Chạy
 offline, không cần API key.
+
+## 3 câu hỏi mẫu: `runs/buoi1.txt`
+
+```bash
+python run_samples.py          # chạy offline, ghi đè runs/buoi1.txt
+```
+
+| # | Câu hỏi | Kết quả |
+|---|---------|---------|
+| 1 | "Đơn TN1024 của mình giao tới đâu rồi? SĐT 0901234567" | gọi `lookup_order`, trả lời sau 2 bước (`final_answer`) |
+| 2 | "Shop còn tai nghe AirBuds Pro không ạ?" | gọi `check_inventory`, trả lời sau 2 bước (`final_answer`) |
+| 3 | "Kiểm tra giúp mình đơn TN9999 với, sđt 0912345678" | đơn không tồn tại, model giả gọi lại y hệt; bộ phát hiện lặp dừng ở bước 3 (`loop_detected`) và chuyển nhân viên, thay vì đốt hết 6 bước |
+
+`runs/buoi1.txt` được tạo ở chế độ offline (model giả, kết quả cố định), chưa chạy với model thật.
+
+## Cấu trúc
+
+```
+common/llm.py          helper gọi LLM, cùng giao diện với helper của khoá
+helpdesk/schemas.py    schema Pydantic phân loại ý định (tính năng 1)
+helpdesk/classifier.py bộ phân loại: luật offline, LLM tuỳ chọn
+helpdesk/tools.py      2 tool chỉ đọc + schema tham số (tính năng 2)
+helpdesk/agent.py      vòng lặp agent, điều kiện dừng, bộ phát hiện lặp
+data/*.json            dữ liệu giả
+run_samples.py         chạy 3 câu hỏi mẫu -> runs/buoi1.txt
+tests/                 unittest
+```

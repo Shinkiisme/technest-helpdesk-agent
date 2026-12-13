@@ -1,0 +1,28 @@
+TechNest Helpdesk Agent - Lab Buổi 1
+mode: fake (offline, deterministic)
+harness: {"max_steps":6,"max_repeats":2,"max_tool_errors":3}
+
+==============================================================================
+[1] Khách: Đơn TN1024 của mình giao tới đâu rồi? SĐT 0901234567
+  intent: {"intent":"order_status","order_id":"TN1024","phone":"0901234567"}
+  step 1: lookup_order({"order_id": "TN1024", "phone": "0901234567"}) -> {"order_id": "TN1024", "status": "shipping", "status_vi": "đang giao", "items": ["1 x Tai nghe AirBuds Pro"], "carrier": "GHN", "location": "Kho GHN Thủ Đức", "eta": "2026-12-14", "last_update": "2026-12-12 18:40"}
+  step 2: final answer
+=> stop_reason: final_answer | steps: 2 | handed_off: False
+=> Trả lời: Đơn TN1024 (1 x Tai nghe AirBuds Pro) hiện đang giao, vị trí: Kho GHN Thủ Đức, dự kiến giao 2026-12-14. Cập nhật lúc 2026-12-12 18:40.
+
+==============================================================================
+[2] Khách: Shop còn tai nghe AirBuds Pro không ạ?
+  intent: {"intent":"stock_check","order_id":null,"phone":null}
+  step 1: check_inventory({"product": "tai nghe AirBuds Pro"}) -> {"sku": "AUD-001", "name": "Tai nghe AirBuds Pro", "price_vnd": 1490000, "in_stock": true, "total": 16, "by_location": {"Quận 1": 4, "Thủ Đức": 0, "Kho online": 12}}
+  step 2: final answer
+=> stop_reason: final_answer | steps: 2 | handed_off: False
+=> Trả lời: Tai nghe AirBuds Pro còn 16 sản phẩm (Quận 1: 4, Kho online: 12), giá 1.490.000đ.
+
+==============================================================================
+[3] Khách: Kiểm tra giúp mình đơn TN9999 với, sđt 0912345678
+  intent: {"intent":"order_status","order_id":"TN9999","phone":"0912345678"}
+  step 1: lookup_order({"order_id": "TN9999", "phone": "0912345678"}) -> {"error": "không tìm thấy đơn TN9999"}
+  step 2: lookup_order({"order_id": "TN9999", "phone": "0912345678"}) -> {"error": "không tìm thấy đơn TN9999"}
+  STOP loop_detected at step 3: lookup_order({"order_id": "TN9999", "phone": "0912345678"}) lần thứ 3 > max_repeats=2 -> chuyển nhân viên
+=> stop_reason: loop_detected | steps: 3 | handed_off: True
+=> Trả lời: TechNest đã chuyển yêu cầu của anh/chị cho nhân viên hỗ trợ, nhân viên sẽ liên hệ lại sớm. Mã yêu cầu: HD-6164.
