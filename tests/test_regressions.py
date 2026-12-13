@@ -1,9 +1,12 @@
 """Regression test cho các lỗi tìm được khi review."""
+import unicodedata
 import unittest
 
 from pydantic import ValidationError
 
 from helpdesk.agent import HarnessConfig, LoopDetector, StopReason, run
+from helpdesk.classifier import classify
+from helpdesk.schemas import Intent
 
 QUIET = dict(log=lambda line: None)
 
@@ -44,6 +47,24 @@ class HarnessRegressionTest(unittest.TestCase):
 
     def test_loop_key_ignores_case(self):
         self.assertEqual(LoopDetector.key("t", {"p": "AirBuds"}), LoopDetector.key("t", {"p": "airbuds"}))
+
+
+class ClassifierRegressionTest(unittest.TestCase):
+    def test_phrasings_missed_before(self):
+        cases = {
+            "TN1024 tới chưa?": Intent.ORDER_STATUS,
+            unicodedata.normalize("NFD", "Shop còn tai nghe không?"): Intent.STOCK_CHECK,
+            "Tai nghe AirBuds Pro còn ko shop?": Intent.STOCK_CHECK,
+            "Shop có bán chuột không?": Intent.STOCK_CHECK,
+            "Đổi thời gian giao hàng giúp mình": Intent.CHANGE_DELIVERY,
+            "Cho mình hỏi đơn giản thôi, shop mở mấy giờ?": Intent.OTHER,
+        }
+        for text, intent in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(classify(text).intent, intent)
+
+    def test_phone_not_cut_from_longer_number(self):
+        self.assertIsNone(classify("mã vận đơn 1230901234567899").phone)
 
 
 if __name__ == "__main__":

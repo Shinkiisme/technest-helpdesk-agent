@@ -6,6 +6,7 @@ kiểm tra bằng Pydantic; JSON sai schema thì quay về bộ luật.
 """
 import json
 import re
+import unicodedata
 from typing import Callable, Optional
 
 from pydantic import ValidationError
@@ -16,17 +17,18 @@ from .schemas import Intent, IntentClassification
 KEYWORDS = [
     (Intent.WARRANTY, ["bảo hành", "khiếu nại", "liệt phím", "bị hư", "hỏng", "kém chất lượng"]),
     (Intent.RETURN_REFUND, ["đổi trả", "trả hàng", "hoàn tiền", "đổi cái khác", "bị lỗi", "refund"]),
-    (Intent.CHANGE_DELIVERY, ["đổi địa chỉ", "đổi sđt", "đổi số", "giao lúc", "đổi giờ giao", "dời ngày giao"]),
-    (Intent.STOCK_CHECK, ["còn hàng", "còn không", "tồn kho", "hết hàng", "còn bán", "shop còn", "có sẵn"]),
+    (Intent.CHANGE_DELIVERY, ["đổi địa chỉ", "đổi sđt", "đổi số", "giao lúc", "đổi giờ giao", "đổi thời gian giao", "dời ngày giao"]),
+    (Intent.STOCK_CHECK, ["còn hàng", "còn không", "tồn kho", "hết hàng", "còn bán", "shop còn", "có sẵn", "còn ko", "có bán"]),
     (Intent.ORDER_STATUS, ["đơn", "giao tới đâu", "khi nào giao", "kiểm tra đơn", "tra đơn", "vận chuyển"]),
 ]
 
 ORDER_ID_FIND = re.compile(r"\bTN\s?\d{4}\b", re.IGNORECASE)
-PHONE_FIND = re.compile(r"(?:\+84|84|0)[\s.\-]?[35789](?:[\s.\-]?\d){8}")
+PHONE_FIND = re.compile(r"(?<!\d)(?:\+84|84|0)[\s.\-]?[35789](?:[\s.\-]?\d){8}(?!\d)")
 
 
 def classify_rules(text: str) -> IntentClassification:
-    lower = text.lower()
+    text = unicodedata.normalize("NFC", text)          # bàn phím macOS có thể gửi dấu dạng tổ hợp
+    lower = text.lower().replace("đơn giản", "")
     intent = Intent.OTHER
     for candidate, words in KEYWORDS:
         if any(w in lower for w in words):
@@ -34,6 +36,8 @@ def classify_rules(text: str) -> IntentClassification:
             break
     order = ORDER_ID_FIND.search(text)
     phone = PHONE_FIND.search(text)
+    if intent == Intent.OTHER and order:               # nhắc mã đơn mà không nói gì thêm
+        intent = Intent.ORDER_STATUS
     return IntentClassification(
         intent=intent,
         order_id=order.group(0) if order else None,
