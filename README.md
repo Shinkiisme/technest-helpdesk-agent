@@ -30,3 +30,17 @@ Tin nhắn không thuộc 5 loại trên được gán `other` và chuyển cho 
 - `helpdesk/classifier.py`: `classify(text, llm=None)`. Mặc định dùng bộ luật (từ khoá +
   regex) chạy offline. Khi truyền vào một hàm LLM, model được yêu cầu trả JSON rồi Pydantic
   kiểm tra; JSON sai schema thì quay về bộ luật.
+
+## Tính năng 2: hai tool chỉ đọc trên dữ liệu giả JSON
+
+- Dữ liệu giả: `data/orders.json` (3 đơn hàng) và `data/inventory.json` (5 sản phẩm, tồn
+  kho theo chi nhánh Quận 1, Thủ Đức và kho online).
+- `helpdesk/tools.py`:
+  - `lookup_order(order_id, phone=None)`: tra trạng thái đơn. Nếu khách đưa SĐT mà không
+    khớp với đơn thì trả lỗi, không lộ thông tin đơn.
+  - `check_inventory(product)`: tra tồn kho theo tên (không phân biệt dấu, hoa thường)
+    hoặc SKU.
+- Mỗi tool có một model Pydantic cho tham số (`LookupOrderArgs`, `CheckInventoryArgs`).
+  JSON schema gửi cho model được sinh từ chính các model này, nên schema và phần kiểm tra
+  không bao giờ lệch nhau. Tool không raise lỗi mà trả `{"error": ...}` để vòng lặp đưa lỗi
+  lại cho model như một observation.

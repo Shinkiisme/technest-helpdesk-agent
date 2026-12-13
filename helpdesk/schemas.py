@@ -15,6 +15,30 @@ ORDER_ID_RE = re.compile(r"^TN\d{4}$")
 PHONE_RE = re.compile(r"^0[35789]\d{8}$")
 
 
+def normalize_order_id(v) -> Optional[str]:
+    """'tn 1024' -> 'TN1024'; sai định dạng thì ValueError."""
+    if v in (None, ""):
+        return None
+    v = str(v).strip().upper().replace(" ", "")
+    if not ORDER_ID_RE.match(v):
+        raise ValueError(f"order_id không đúng định dạng TN + 4 chữ số: {v!r}")
+    return v
+
+
+def normalize_phone(v) -> Optional[str]:
+    """'+84 901.234.567' -> '0901234567'; không phải di động VN thì ValueError."""
+    if v in (None, ""):
+        return None
+    v = re.sub(r"[\s.\-()]", "", str(v))
+    if v.startswith("+84"):
+        v = "0" + v[3:]
+    elif v.startswith("84") and len(v) == 11:
+        v = "0" + v[2:]
+    if not PHONE_RE.match(v):
+        raise ValueError(f"phone không phải số di động Việt Nam hợp lệ: {v!r}")
+    return v
+
+
 class Intent(str, Enum):
     ORDER_STATUS = "order_status"        # tra cứu trạng thái đơn hàng
     STOCK_CHECK = "stock_check"          # hỏi còn hàng / tồn kho
@@ -31,24 +55,10 @@ class IntentClassification(BaseModel):
 
     @field_validator("order_id", mode="before")
     @classmethod
-    def normalize_order_id(cls, v):
-        if v in (None, ""):
-            return None
-        v = str(v).strip().upper().replace(" ", "")
-        if not ORDER_ID_RE.match(v):
-            raise ValueError(f"order_id không đúng định dạng TN + 4 chữ số: {v!r}")
-        return v
+    def _check_order_id(cls, v):
+        return normalize_order_id(v)
 
     @field_validator("phone", mode="before")
     @classmethod
-    def normalize_phone(cls, v):
-        if v in (None, ""):
-            return None
-        v = re.sub(r"[\s.\-()]", "", str(v))
-        if v.startswith("+84"):
-            v = "0" + v[3:]
-        elif v.startswith("84") and len(v) == 11:
-            v = "0" + v[2:]
-        if not PHONE_RE.match(v):
-            raise ValueError(f"phone không phải số di động Việt Nam hợp lệ: {v!r}")
-        return v
+    def _check_phone(cls, v):
+        return normalize_phone(v)

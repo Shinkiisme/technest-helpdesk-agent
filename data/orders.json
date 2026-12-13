@@ -1,0 +1,15 @@
+[
+  {"order_id": "TN1024", "phone": "0901234567", "customer": "Nguyễn Văn An",
+   "items": [{"sku": "AUD-001", "name": "Tai nghe AirBuds Pro", "qty": 1}],
+   "total_vnd": 1490000, "status": "shipping", "carrier": "GHN",
+   "last_update": "2026-12-12 18:40", "eta": "2026-12-14", "location": "Kho GHN Thủ Đức"},
+  {"order_id": "TN1031", "phone": "0912345678", "customer": "Trần Thị Bình",
+   "items": [{"sku": "CHG-065", "name": "Sạc nhanh GaN 65W", "qty": 2}],
+   "total_vnd": 980000, "status": "processing", "carrier": null,
+   "last_update": "2026-12-13 09:15", "eta": "2026-12-16", "location": "Chi nhánh Quận 1"},
+  {"order_id": "TN1007", "phone": "0987654321", "customer": "Lê Minh Châu",
+   "items": [{"sku": "KBD-087", "name": "Bàn phím cơ TN87", "qty": 1},
+             {"sku": "MSE-210", "name": "Chuột không dây Silent M210", "qty": 1}],
+   "total_vnd": 1650000, "status": "delivered", "carrier": "GHTK",
+   "last_update": "2026-12-05 14:02", "eta": "2026-12-05", "location": "Đã giao cho khách"}
+]

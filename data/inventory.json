@@ -1,0 +1,12 @@
+[
+  {"sku": "AUD-001", "name": "Tai nghe AirBuds Pro", "price_vnd": 1490000,
+   "stock": {"Quận 1": 4, "Thủ Đức": 0, "Kho online": 12}},
+  {"sku": "CHG-065", "name": "Sạc nhanh GaN 65W", "price_vnd": 490000,
+   "stock": {"Quận 1": 10, "Thủ Đức": 6, "Kho online": 30}},
+  {"sku": "CBL-C2C", "name": "Cáp USB-C to USB-C 1m", "price_vnd": 120000,
+   "stock": {"Quận 1": 25, "Thủ Đức": 18, "Kho online": 80}},
+  {"sku": "KBD-087", "name": "Bàn phím cơ TN87", "price_vnd": 1250000,
+   "stock": {"Quận 1": 0, "Thủ Đức": 0, "Kho online": 0}},
+  {"sku": "MSE-210", "name": "Chuột không dây Silent M210", "price_vnd": 400000,
+   "stock": {"Quận 1": 3, "Thủ Đức": 2, "Kho online": 9}}
+]
